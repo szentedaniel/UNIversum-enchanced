@@ -15,7 +15,7 @@ const SCHEMA_FLOOR = "5.0.51";
 const lockfile = readFileSync(new URL("../../../pnpm-lock.yaml", import.meta.url), "utf8");
 
 describe("the @colyseus/schema floor", () => {
-  it("resolves one schema build, at or above 5.0.51", () => {
+  it(`resolves one schema build, at or above ${SCHEMA_FLOOR}`, () => {
     const versions = [
       ...new Set(
         [...lockfile.matchAll(/^ {2}'@colyseus\/schema@(\d+\.\d+\.\d+)/gm)].map(
