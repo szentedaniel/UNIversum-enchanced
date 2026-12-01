@@ -55,6 +55,15 @@ catalog:
   zod: 4.6.7
   zustand: 5.1.0
 
+# @colyseus/core 0.18.30 needs @colyseus/schema >= 5.0.51 for its input-
+# decoding hardening, but core and @colyseus/sdk both list the peer as ^5.0.8,
+# so the lockfile was free to resolve 5.0.41. Pin one 5.0.x schema build:
+# the wire encoding changes between schema releases and the web client and the
+# server must agree. Bump the pin for a schema security release; the sdk's patch
+# is keyed to 0.18.5, so do not bump the sdk in the same change.
+overrides:
+  "@colyseus/schema": 5.0.52
+
 # Do not add an @emnapi/core or @emnapi/runtime override; re-trace with
 # `pnpm why` when rolldown or @napi-rs/wasm-runtime bumps. As traced with
 # rolldown 1.2.19 and @napi-rs/wasm-runtime 1.2.5 / 1.2.6, both chains resolve
