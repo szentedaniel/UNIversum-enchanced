@@ -63,3 +63,7 @@ the entries; the weekly health report (`factory:report`, #92) reads them.
 ## 2026-11-26
 
 - Nothing new.
+
+## 2026-12-01
+
+- Only #438 was touched (pass, one reviewer commit); its advisory findings are already tracked in #439, and nothing recurred, so no fix was proposed.
