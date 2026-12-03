@@ -25,15 +25,34 @@ function schemaVersions(lockfileText: string): string[] {
   ];
 }
 
-/** Compares two `x.y.z` versions: negative when `a` is below `b`, zero when equal. */
+/** A version's numeric core and the prerelease suffix after the first `-`. */
+type Version = { core: number[]; prerelease: string | null };
+
+/** Splits `x.y.z` or `x.y.z-suffix` into its numeric core and prerelease suffix. */
+function parseVersion(version: string): Version {
+  const hyphen = version.indexOf("-");
+  return {
+    core: (hyphen === -1 ? version : version.slice(0, hyphen)).split(".").map(Number),
+    prerelease: hyphen === -1 ? null : version.slice(hyphen + 1),
+  };
+}
+
+/**
+ * Compares two `x.y.z` or `x.y.z-suffix` versions: negative when `a` is below
+ * `b`, zero when equal. A prerelease suffix sorts below the plain release of
+ * the same x.y.z; suffixes of the same core compare as strings.
+ */
 function compareVersions(a: string, b: string): number {
-  const left = a.split(".").map(Number);
-  const right = b.split(".").map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+  const left = parseVersion(a);
+  const right = parseVersion(b);
+  for (let index = 0; index < Math.max(left.core.length, right.core.length); index += 1) {
+    const difference = (left.core[index] ?? 0) - (right.core[index] ?? 0);
     if (difference !== 0) return difference;
   }
-  return 0;
+  if (left.prerelease === right.prerelease) return 0;
+  if (left.prerelease === null) return 1;
+  if (right.prerelease === null) return -1;
+  return left.prerelease < right.prerelease ? -1 : 1;
 }
 
 describe("the @colyseus/schema floor", () => {
@@ -52,5 +71,22 @@ describe("the @colyseus/schema floor", () => {
 
     expect(versions.length).toBeGreaterThan(0);
     expect(belowFloor).toEqual([]);
+  });
+});
+
+describe("the version comparison", () => {
+  it(`ranks a prerelease below the plain release it follows (${SCHEMA_FLOOR})`, () => {
+    expect(compareVersions("5.0.51-beta", SCHEMA_FLOOR)).toBeLessThan(0);
+    expect(compareVersions(SCHEMA_FLOOR, "5.0.51-beta")).toBeGreaterThan(0);
+    expect(compareVersions(SCHEMA_FLOOR, SCHEMA_FLOOR)).toBe(0);
+  });
+
+  it("keeps a prerelease of a higher x.y.z above the floor", () => {
+    expect(compareVersions("5.0.52-rc.1", SCHEMA_FLOOR)).toBeGreaterThan(0);
+    expect(compareVersions("5.0.50", SCHEMA_FLOOR)).toBeLessThan(0);
+  });
+
+  it("orders two prereleases of the same x.y.z by suffix", () => {
+    expect(compareVersions("5.0.51-alpha", "5.0.51-beta")).toBeLessThan(0);
   });
 });
