@@ -13,6 +13,18 @@ const SCHEMA_FLOOR = "5.0.51";
 
 const lockfile = readFileSync(new URL("../../../pnpm-lock.yaml", import.meta.url), "utf8");
 
+/** The `@colyseus/schema` versions a lockfile pins, prerelease suffix included. */
+function schemaVersions(lockfileText: string): string[] {
+  const entries = /^[ \t]+'?@colyseus\/schema@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/gm;
+  return [
+    ...new Set(
+      [...lockfileText.matchAll(entries)]
+        .map((match) => match[1])
+        .filter((version): version is string => version !== undefined),
+    ),
+  ];
+}
+
 /** Compares two `x.y.z` versions: negative when `a` is below `b`, zero when equal. */
 function compareVersions(a: string, b: string): number {
   const left = a.split(".").map(Number);
@@ -25,14 +37,17 @@ function compareVersions(a: string, b: string): number {
 }
 
 describe("the @colyseus/schema floor", () => {
+  it("reads a pinned prerelease suffix out of the lockfile", () => {
+    const sample = [
+      "  '@colyseus/schema@5.0.51-beta(typescript@7.0.2)':",
+      "  '@colyseus/schema@5.0.52':",
+    ].join("\n");
+
+    expect(schemaVersions(sample)).toEqual(["5.0.51-beta", "5.0.52"]);
+  });
+
   it(`resolves no schema build below ${SCHEMA_FLOOR}`, () => {
-    const versions = [
-      ...new Set(
-        [...lockfile.matchAll(/^[ \t]+'?@colyseus\/schema@(\d+\.\d+\.\d+)/gm)]
-          .map((match) => match[1])
-          .filter((version): version is string => version !== undefined),
-      ),
-    ];
+    const versions = schemaVersions(lockfile);
     const belowFloor = versions.filter((version) => compareVersions(version, SCHEMA_FLOOR) < 0);
 
     expect(versions.length).toBeGreaterThan(0);
