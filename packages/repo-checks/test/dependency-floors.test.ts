@@ -40,7 +40,10 @@ function parseVersion(version: string): Version {
 /**
  * Compares two `x.y.z` or `x.y.z-suffix` versions: negative when `a` is below
  * `b`, zero when equal. A prerelease suffix sorts below the plain release of
- * the same x.y.z; suffixes of the same core compare as strings.
+ * the same x.y.z. Two suffixes compare by their dot-separated identifiers the
+ * way semver does: numeric identifiers numerically, alphanumeric ones
+ * lexically, a numeric identifier below an alphanumeric one, and a shorter
+ * list below a longer one when the leading identifiers are equal.
  */
 function compareVersions(a: string, b: string): number {
   const left = parseVersion(a);
@@ -52,7 +55,24 @@ function compareVersions(a: string, b: string): number {
   if (left.prerelease === right.prerelease) return 0;
   if (left.prerelease === null) return 1;
   if (right.prerelease === null) return -1;
-  return left.prerelease < right.prerelease ? -1 : 1;
+  return comparePrereleases(left.prerelease, right.prerelease);
+}
+
+/** Compares two dot-separated prerelease suffixes, identifier by identifier. */
+function comparePrereleases(left: string, right: string): number {
+  const leftIds = left.split(".");
+  const rightIds = right.split(".");
+  for (const [index, leftId] of leftIds.entries()) {
+    const rightId = rightIds[index];
+    if (rightId === undefined) break;
+    if (leftId === rightId) continue;
+    const leftNumeric = /^\d+$/.test(leftId);
+    const rightNumeric = /^\d+$/.test(rightId);
+    if (leftNumeric && rightNumeric) return Number(leftId) - Number(rightId);
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
+    return leftId < rightId ? -1 : 1;
+  }
+  return leftIds.length - rightIds.length;
 }
 
 describe("the @colyseus/schema floor", () => {
@@ -88,5 +108,8 @@ describe("the version comparison", () => {
 
   it("orders two prereleases of the same x.y.z by suffix", () => {
     expect(compareVersions("5.0.51-alpha", "5.0.51-beta")).toBeLessThan(0);
+    expect(compareVersions("5.0.51-rc.2", "5.0.51-rc.10")).toBeLessThan(0);
+    expect(compareVersions("5.0.51-rc.10", "5.0.51-rc.2")).toBeGreaterThan(0);
+    expect(compareVersions("5.0.51-rc", "5.0.51-rc.1")).toBeLessThan(0);
   });
 });
