@@ -80,9 +80,11 @@ describe("the @colyseus/schema floor", () => {
     const sample = [
       "  '@colyseus/schema@5.0.51-beta(typescript@7.0.2)':",
       "  '@colyseus/schema@5.0.52':",
+      "  '@colyseus/schema@5.0.53':",
+      "  @colyseus/schema@5.0.54:",
     ].join("\n");
 
-    expect(schemaVersions(sample)).toEqual(["5.0.51-beta", "5.0.52"]);
+    expect(schemaVersions(sample)).toEqual(["5.0.51-beta", "5.0.52", "5.0.53", "5.0.54"]);
   });
 
   it(`resolves no schema build below ${SCHEMA_FLOOR}`, () => {
