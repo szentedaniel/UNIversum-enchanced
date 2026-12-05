@@ -79,3 +79,7 @@ the entries; the weekly health report (`factory:report`, #92) reads them.
 ## 2026-12-04
 
 - Nothing new.
+
+## 2026-12-05
+
+- Nothing new.
