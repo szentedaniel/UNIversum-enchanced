@@ -108,10 +108,21 @@ describe("the version comparison", () => {
     expect(compareVersions("5.0.50", SCHEMA_FLOOR)).toBeLessThan(0);
   });
 
-  it("orders two prereleases of the same x.y.z by suffix", () => {
+  it("orders two alphanumeric prerelease identifiers lexically", () => {
     expect(compareVersions("5.0.51-alpha", "5.0.51-beta")).toBeLessThan(0);
+  });
+
+  it("orders two numeric prerelease identifiers numerically", () => {
     expect(compareVersions("5.0.51-rc.2", "5.0.51-rc.10")).toBeLessThan(0);
     expect(compareVersions("5.0.51-rc.10", "5.0.51-rc.2")).toBeGreaterThan(0);
+  });
+
+  it("orders a numeric prerelease identifier below an alphanumeric one", () => {
+    expect(compareVersions("5.0.51-rc.1", "5.0.51-rc.beta")).toBeLessThan(0);
+    expect(compareVersions("5.0.51-rc.beta", "5.0.51-rc.1")).toBeGreaterThan(0);
+  });
+
+  it("orders a shorter prerelease identifier list below a longer one", () => {
     expect(compareVersions("5.0.51-rc", "5.0.51-rc.1")).toBeLessThan(0);
   });
 });
