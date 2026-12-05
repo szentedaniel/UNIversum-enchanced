@@ -37,14 +37,7 @@ function parseVersion(version: string): Version {
   };
 }
 
-/**
- * Compares two `x.y.z` or `x.y.z-suffix` versions: negative when `a` is below
- * `b`, zero when equal. A prerelease suffix sorts below the plain release of
- * the same x.y.z. Two suffixes compare by their dot-separated identifiers the
- * way semver does: numeric identifiers numerically, alphanumeric ones
- * lexically, a numeric identifier below an alphanumeric one, and a shorter
- * list below a longer one when the leading identifiers are equal.
- */
+/** Orders two versions; a prerelease sorts below the plain release of the same x.y.z. */
 function compareVersions(a: string, b: string): number {
   const left = parseVersion(a);
   const right = parseVersion(b);
@@ -58,7 +51,15 @@ function compareVersions(a: string, b: string): number {
   return comparePrereleases(left.prerelease, right.prerelease);
 }
 
-/** Compares two dot-separated prerelease suffixes, identifier by identifier. */
+/** True when a prerelease identifier is numeric: one or more digits only. */
+function isNumericId(id: string): boolean {
+  return /^\d+$/.test(id);
+}
+
+/**
+ * Orders prerelease identifiers: numeric ones numerically, alphanumeric ones
+ * lexically, a numeric one below an alphanumeric one, shorter list first.
+ */
 function comparePrereleases(left: string, right: string): number {
   const leftIds = left.split(".");
   const rightIds = right.split(".");
@@ -66,8 +67,8 @@ function comparePrereleases(left: string, right: string): number {
     const rightId = rightIds[index];
     if (rightId === undefined) break;
     if (leftId === rightId) continue;
-    const leftNumeric = /^\d+$/.test(leftId);
-    const rightNumeric = /^\d+$/.test(rightId);
+    const leftNumeric = isNumericId(leftId);
+    const rightNumeric = isNumericId(rightId);
     if (leftNumeric && rightNumeric) return Number(leftId) - Number(rightId);
     if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
     return leftId < rightId ? -1 : 1;
@@ -108,10 +109,21 @@ describe("the version comparison", () => {
     expect(compareVersions("5.0.50", SCHEMA_FLOOR)).toBeLessThan(0);
   });
 
-  it("orders two prereleases of the same x.y.z by suffix", () => {
+  it("orders two alphanumeric prerelease identifiers lexically", () => {
     expect(compareVersions("5.0.51-alpha", "5.0.51-beta")).toBeLessThan(0);
+  });
+
+  it("orders two numeric prerelease identifiers numerically", () => {
     expect(compareVersions("5.0.51-rc.2", "5.0.51-rc.10")).toBeLessThan(0);
     expect(compareVersions("5.0.51-rc.10", "5.0.51-rc.2")).toBeGreaterThan(0);
+  });
+
+  it("orders a numeric prerelease identifier below an alphanumeric one", () => {
+    expect(compareVersions("5.0.51-rc.1", "5.0.51-rc.beta")).toBeLessThan(0);
+    expect(compareVersions("5.0.51-rc.beta", "5.0.51-rc.1")).toBeGreaterThan(0);
+  });
+
+  it("orders a shorter prerelease identifier list below a longer one", () => {
     expect(compareVersions("5.0.51-rc", "5.0.51-rc.1")).toBeLessThan(0);
   });
 });
