@@ -83,3 +83,7 @@ the entries; the weekly health report (`factory:report`, #92) reads them.
 ## 2026-12-05
 
 - Nothing new.
+
+## 2026-12-15
+
+- No recurring mistakes: the one advisory (#452's empty commit forced by the DONE rule) happened once and is already tracked in #453.
