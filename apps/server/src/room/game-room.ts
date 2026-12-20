@@ -54,18 +54,7 @@ import {
   type PasswordHash,
 } from "#room/password.ts";
 import { claimRoomCode, releaseRoomCode, reserveRoomCode } from "#room/room-code.ts";
-import {
-  castVote,
-  rematchRetryDelay,
-  seatsAfterRematch,
-  shouldReturn,
-  votersOf,
-  windowExpired,
-  windowExpiresAt,
-  withdrawVote,
-  type RematchTrigger,
-  type RematchVote,
-} from "#room/rematch.ts";
+import { createRematch, type Rematch, type RematchTrigger } from "#room/rematch.ts";
 import { checkRoomName } from "#room/room-name.ts";
 import { GameDriver, type GameTiming, type SeatRecord } from "#room/game-driver.ts";
 import { systemScheduler, type Scheduler } from "#room/scheduler.ts";
@@ -84,13 +73,6 @@ export const LOBBY_SEAT_HOLD_MS = 60_000;
  * which holds it until the game ends.
  */
 type Hold = { release: (() => void) | null; until: number | null; cancel: () => void };
-
-/**
- * The one wake-up a first rematch vote armed (spec #175, decision 2). The
- * object itself is the handle a late fire is compared against: a wake-up for a
- * window that was cancelled or replaced returns nothing.
- */
-type RematchWindow = { cancel: () => void };
 
 /**
  * What `allowReconnection` hands back: a `Deferred`, whose `reject` gives the
@@ -272,15 +254,11 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
   /** Seats held for absent Players, by public Player id (spec: Seat hold). */
   readonly #holds = new Map<PlayerId, Hold>();
   /**
-   * The rematch votes of the ended Room, by public Player id: Room memory only,
-   * never in the store (spec #175, decision 6).
+   * The rematch votes, fixed window and retry back-off of the ended Room:
+   * Room memory only, never in the store (spec #175, decision 6); `onCreate`
+   * creates it.
    */
-  #rematchVotes: ReadonlySet<PlayerId> = new Set();
-  /**
-   * The one wake-up the first rematch vote armed (spec #175, decision 2): a
-   * later vote never restarts the window.
-   */
-  #rematchWindow: RematchWindow | null = null;
+  #rematch: Rematch | null = null;
   /**
    * The IP bucket of the Guest who took the creator's Seat, for the open-Lobby
    * accounting; `null` until then, and after a restore (the guard's counters
@@ -305,6 +283,12 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
   private get driver(): GameDriver {
     if (this.#driver === null) throw new Error("the driver is created in onCreate");
     return this.#driver;
+  }
+
+  /** The rematch state machine; `onCreate` creates it. */
+  private get rematchState(): Rematch {
+    if (this.#rematch === null) throw new Error("the rematch module is created in onCreate");
+    return this.#rematch;
   }
 
   /**
@@ -404,6 +388,16 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     if (!this.game) this.guard.lobbyOpened(this.roomId);
     this.metadata = this.listing();
     this.log = this.log.child({ roomCode: this.roomId });
+    this.#rematch = createRematch({
+      scheduler: this.scheduler,
+      now: () => this.now(),
+      seats: () => this.seats,
+      isConnected: (seat) => this.isSeatConnected(seat),
+      isOffered: () => this.game !== null && this.endedAt !== null,
+      isClosed: () => this.#closing || this.#shuttingDown,
+      returnToLobby: (seats, cause) => this.returnToLobby(seats, cause),
+      onVotesChanged: () => this.broadcastVotes(),
+    });
     this.#driver = new GameDriver({
       engine: this.engine,
       scheduler: this.scheduler,
@@ -617,9 +611,9 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
         this.log.info({ playerId: seat.playerId }, "Seat dropped");
         // A Guest who left is absent too: the Bot plays their Decisions.
         this.driver.refreshBot();
-      } else if (!this.#closing) {
+      } else {
         // The Podium: a Guest who is gone no longer blocks the others' rematch.
-        this.returnIfAgreed("PodiumLeft");
+        this.rematchState.podiumLeft();
       }
       return;
     }
@@ -712,9 +706,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
 
   /** Adds the rematch votes to a push once the game has ended; a running game's push is unchanged. */
   private withVotes(message: GameMessage): GameMessage {
-    return this.rematchOffered()
-      ? { ...message, rematch: votersOf(this.#rematchVotes, this.seats) }
-      : message;
+    return this.rematchOffered() ? { ...message, rematch: this.rematchState.voters() } : message;
   }
 
   /**
@@ -824,7 +816,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     for (const hold of this.#holds.values()) hold.cancel();
     this.#holds.clear();
     // A window must not return a Room that retention deleted.
-    this.cancelRematchWindow();
+    this.#rematch?.dispose();
     releaseRoomCode(this.roomId);
     // A Lobby that nobody is in any more (the last Guest left, or nobody came
     // back to a restored one) is deleted right away (spec: Retention).
@@ -872,107 +864,12 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
    * again (ticket #225).
    */
   rematch(seat: SeatRecord): RejectionCode | void {
-    const refusal = this.voteRefusal(seat);
-    if (refusal) return refusal;
-    this.#rematchVotes = castVote(this.#rematchVotes, seat.playerId);
-    this.afterVoteChange("Rematch");
+    return this.rematchState.vote(seat);
   }
 
   /** A Player takes their rematch vote back (ticket #223); repeating it is harmless. */
   withdrawRematch(seat: SeatRecord): RejectionCode | void {
-    const refusal = this.voteRefusal(seat);
-    if (refusal) return refusal;
-    this.#rematchVotes = withdrawVote(this.#rematchVotes, seat.playerId);
-    this.afterVoteChange("WithdrawRematch");
-  }
-
-  /**
-   * A vote changed: the Room returns to Lobby if the table agreed, else the
-   * votes go out.
-   */
-  private afterVoteChange(intent: RematchVote): void {
-    this.syncRematchWindow();
-    if (!this.returnIfAgreed(intent)) this.broadcastVotes();
-  }
-
-  /**
-   * Keeps the fixed window in step with the votes (spec #175, decision 2): the
-   * first vote of an ended Room arms one wake-up, later votes never restart
-   * it, and an empty vote set cancels it.
-   */
-  private syncRematchWindow(): void {
-    if (this.#rematchVotes.size === 0) {
-      this.cancelRematchWindow();
-      return;
-    }
-    if (this.#rematchWindow !== null || this.game === null || this.endedAt === null) return;
-    this.armRematchWindow(this.now());
-  }
-
-  /**
-   * Arms the one wake-up for the window a first vote at `firstVoteAt` opened,
-   * replacing any pending one. `retries` is the failed returns so far: after a
-   * failed write the next try waits a back-off, not the whole window again.
-   */
-  private armRematchWindow(firstVoteAt: number, retries = 0): void {
-    this.cancelRematchWindow();
-    const window: RematchWindow = { cancel: () => {} };
-    this.#rematchWindow = window;
-    const at =
-      retries === 0 ? windowExpiresAt(firstVoteAt) : this.now() + rematchRetryDelay(retries);
-    window.cancel = this.scheduler.at(at, () =>
-      this.expireRematchWindow(window, firstVoteAt, retries),
-    );
-  }
-
-  /** Drops the pending window: the votes are gone, the Room returned to Lobby, or it is going away. */
-  private cancelRematchWindow(): void {
-    this.#rematchWindow?.cancel();
-    this.#rematchWindow = null;
-  }
-
-  /**
-   * The window ran out: the Room returns to Lobby with the Seats that agreed,
-   * releasing the Guests who ignored the Podium (spec #175, story 6). A wake-up
-   * for a window that was cancelled or replaced does nothing, and the live
-   * state decides, because the Room may have returned, restarted or been
-   * disposed in between. A failed Lobby write arms the next try, so a passing
-   * store error does not leave the ignoring Guests in the Room.
-   */
-  private expireRematchWindow(window: RematchWindow, firstVoteAt: number, retries: number): void {
-    if (this.#rematchWindow !== window) return;
-    this.#rematchWindow = null;
-    // Retention or shutdown closes the Room asynchronously: a wake-up in that
-    // gap must not save it back as a Lobby.
-    if (this.#closing || this.#shuttingDown) return;
-    if (this.game === null || this.endedAt === null || this.#rematchVotes.size === 0) return;
-    // A wake-up that fired before the window ended waits for the rest of it.
-    if (!windowExpired(this.now(), firstVoteAt)) {
-      this.armRematchWindow(firstVoteAt);
-      return;
-    }
-    if (!this.returnToLobby("RematchExpired")) this.armRematchWindow(firstVoteAt, retries + 1);
-  }
-
-  /**
-   * Returns the Room to Lobby state when the connected Guests have all agreed
-   * (at least one voting); tells whether it returned. A vote change can
-   * complete the agreement, and so can a Guest leaving the Podium: a non-voter
-   * who is gone no longer blocks the others. A failed write leaves it ended.
-   */
-  private returnIfAgreed(cause: RematchTrigger): boolean {
-    if (!shouldReturn(this.seats, this.#rematchVotes, (seat) => this.isSeatConnected(seat))) {
-      return false;
-    }
-    return this.returnToLobby(cause);
-  }
-
-  /** Why this Seat cannot vote for a rematch, if it cannot: no game has ended, or it is a Bot's. */
-  private voteRefusal(seat: SeatRecord): RejectionCode | null {
-    if (this.game === null || this.endedAt === null) return "REMATCH_NOT_OFFERED";
-    // A Bot has no vote; a Guest's Seat keeps its vote while they are away.
-    if (seat.bot === true) return "NOT_OFFERED";
-    return null;
+    return this.rematchState.withdraw(seat);
   }
 
   /** Tells everyone the Podium's votes (ticket #223). */
@@ -983,13 +880,11 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
   /**
    * The agreed Seats are the Room again (spec #175): the driver stores one
    * Lobby snapshot and cancels the old game's retention, then the Room takes
-   * the kept Seats and drops the votes. Seats whose Player did not agree are
-   * released, so a Guest can take them from the Lobby list again. Room
-   * identity and settings stay. Tells whether it returned: a failed write
-   * leaves the Room ended.
+   * the kept Seats. Seats whose Player did not agree are released, so a Guest
+   * can take them from the Lobby list again. Room identity and settings stay.
+   * Tells whether it returned: a failed write leaves the Room ended.
    */
-  private returnToLobby(cause: RematchTrigger): boolean {
-    const seats = seatsAfterRematch(this.seats, this.#rematchVotes);
+  private returnToLobby(seats: SeatRecord[], cause: RematchTrigger): boolean {
     try {
       this.driver.saveLobby(seats);
     } catch (error) {
@@ -1001,8 +896,6 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     this.game = null;
     this.endedAt = null;
     this.seats = seats;
-    this.#rematchVotes = new Set();
-    this.cancelRematchWindow();
     // The game took the Room off the Lobby accounting; a Lobby counts again.
     this.guard.lobbyReopened(this.roomId, this.#creatorBucket);
     // A returned Lobby stays off `autoDispose` (the game needed it off) and
@@ -1022,8 +915,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
   startGame(): RejectionCode | void {
     if (this.game || this.seats.length < this.settings.maxPlayers) return "NOT_OFFERED";
     // A new game starts with no votes or window from the old Podium.
-    this.#rematchVotes = new Set();
-    this.cancelRematchWindow();
+    this.rematchState.reset();
     const game = setupGame({
       seats: this.seats.map(({ playerId, name, bot }) => ({ playerId, name, bot })),
       settings: this.settings,
