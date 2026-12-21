@@ -66,9 +66,13 @@ export const timeoutIntents = {
       const player = tx.state.currentPlayer;
       emit(tx, { type: "TimedOut", player });
       const outcome = TIMEOUT_OUTCOMES[tx.state.phase.kind];
-      if (outcome) return outcome(tx);
+      if (outcome) {
+        outcome(tx);
+        return undefined;
+      }
       payTimeoutPenalty(tx, player);
       passTurn(tx);
+      return undefined;
     },
   },
 } satisfies Partial<IntentHandlers>;

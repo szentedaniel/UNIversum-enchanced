@@ -52,7 +52,10 @@ export function createBrowserRoutes({
   log = silentLogger,
 }: BrowserRoutesOptions): BrowserRoutes {
   async function clientConfig(request: IncomingMessage, response: ServerResponse) {
-    if (request.method !== "GET") return empty(response, 405, { allow: "GET" });
+    if (request.method !== "GET") {
+      empty(response, 405, { allow: "GET" });
+      return;
+    }
     const body = JSON.stringify({ errorReporting: dsn !== null });
     response.writeHead(200, {
       "content-type": "application/json",
