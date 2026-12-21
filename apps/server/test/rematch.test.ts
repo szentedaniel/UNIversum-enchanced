@@ -168,8 +168,8 @@ describe("a rematch vote", () => {
     const room = server.room(alice.code);
     const bot = room?.seats.find((seat) => seat.bot === true);
     if (!room || !bot) throw new Error("the Room has no Bot Seat");
-    expect(room.rematch(bot)).toBe("NOT_OFFERED");
-    expect(room.withdrawRematch(bot)).toBe("NOT_OFFERED");
+    expect(room.voteRematch(bot)).toBe("NOT_OFFERED");
+    expect(room.withdrawRematchVote(bot)).toBe("NOT_OFFERED");
     expect(alice.pending("game")).toEqual([]);
   });
 });
