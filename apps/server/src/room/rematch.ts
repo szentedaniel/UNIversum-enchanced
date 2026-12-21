@@ -166,12 +166,12 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
   const { scheduler, now, seats, isConnected, isOffered, isClosed, returnToLobby, onVotesChanged } =
     options;
   let votes: ReadonlySet<PlayerId> = new Set();
-  let window: RematchWindow | null = null;
+  let pendingWindow: RematchWindow | null = null;
 
   /** Drops the pending window: the votes are gone, the Room returned to Lobby, or it is going away. */
   function cancelWindow(): void {
-    window?.cancel();
-    window = null;
+    pendingWindow?.cancel();
+    pendingWindow = null;
   }
 
   /**
@@ -182,7 +182,7 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
   function armWindow(firstVoteAt: number, retries = 0): void {
     cancelWindow();
     const next: RematchWindow = { cancel: () => {} };
-    window = next;
+    pendingWindow = next;
     const at = retries === 0 ? windowExpiresAt(firstVoteAt) : now() + rematchRetryDelay(retries);
     next.cancel = scheduler.at(at, () => expireWindow(next, firstVoteAt, retries));
   }
@@ -197,7 +197,7 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
       cancelWindow();
       return;
     }
-    if (window !== null || !isOffered()) return;
+    if (pendingWindow !== null || !isOffered()) return;
     armWindow(now());
   }
 
@@ -210,8 +210,8 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
    * store error does not leave the ignoring Guests in the Room.
    */
   function expireWindow(armed: RematchWindow, firstVoteAt: number, retries: number): void {
-    if (window !== armed) return;
-    window = null;
+    if (pendingWindow !== armed) return;
+    pendingWindow = null;
     // Retention or shutdown closes the Room asynchronously: a wake-up in that
     // gap must not save it back as a Lobby.
     if (isClosed()) return;
@@ -227,6 +227,8 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
   /** Returns the Room to Lobby with the kept Seats; a successful return drops the votes and window. */
   function returnRoom(cause: RematchTrigger): boolean {
     if (!returnToLobby(seatsAfterRematch(seats(), votes), cause)) return false;
+    // Clear the votes only after `returnToLobby` set `game = null`: `withVotes`
+    // relies on `rematchOffered()` being false for the Lobby broadcast.
     votes = new Set();
     cancelWindow();
     return true;

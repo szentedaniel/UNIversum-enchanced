@@ -33,7 +33,7 @@ now live behind one state machine in `apps/server/src/room/rematch.ts`;
   the tests.
 - **Room** (`apps/server/src/room/game-room.ts`): `#rematch` is created in
   `onCreate` (after the subclass's injected fields are set) and exposed by the
-  private `rematchState` getter. `rematch`/`withdrawRematch` delegate to
+  private `rematchState` getter. `voteRematch`/`withdrawRematchVote` delegate to
   `vote`/`withdraw`; `withVotes` uses `voters()`; `onLeave` on the Podium calls
   `podiumLeft()`; `startGame` calls `reset()`; `onDispose` calls `dispose()`
   through `?.`. The adapters are `this.scheduler`, `() => this.now()`,
@@ -44,7 +44,8 @@ now live behind one state machine in `apps/server/src/room/rematch.ts`;
 - **Tests**: `apps/server/src/room/rematch.test.ts` drives `createRematch`
   through `ManualScheduler` and stubbed adapters (27 tests: votes and
   refusals, the all-agreed rule, the window and the retry back-off).
-  `apps/server/test/rematch.test.ts` is unchanged and green.
+  `apps/server/test/rematch.test.ts` drives the same votes through
+  `GameRoom.voteRematch`/`withdrawRematchVote`.
 
 ## Gotchas
 

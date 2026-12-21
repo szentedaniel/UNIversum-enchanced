@@ -153,8 +153,8 @@ const ROOM_INTENTS: { [K in RoomIntent["type"]]: RoomIntentHandler<K> } = {
   Start: (room) => room.startGame(),
   AddBot: (room) => room.addBot(),
   RemoveBot: (room, _seat, intent) => room.removeBot(intent.playerId),
-  Rematch: (room, seat) => room.rematch(seat),
-  WithdrawRematch: (room, seat) => room.withdrawRematch(seat),
+  Rematch: (room, seat) => room.voteRematch(seat),
+  WithdrawRematch: (room, seat) => room.withdrawRematchVote(seat),
 };
 
 const isRoomIntent = (intent: ClientIntent): intent is RoomIntent => intent.type in ROOM_INTENTS;
@@ -393,6 +393,8 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
       now: () => this.now(),
       seats: () => this.seats,
       isConnected: (seat) => this.isSeatConnected(seat),
+      // Deliberately narrower than `rematchOffered()`: the ending push is
+      // broadcast before `endedAt` lands, and no vote exists yet.
       isOffered: () => this.game !== null && this.endedAt !== null,
       isClosed: () => this.#closing || this.#shuttingDown,
       returnToLobby: (seats, cause) => this.returnToLobby(seats, cause),
@@ -711,7 +713,9 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
 
   /**
    * Whether the Podium is up: the game has ended, or this push is the one that
-   * ended it (`endedAt` lands just after the broadcast).
+   * ended it (`endedAt` lands just after the broadcast). Deliberately wider
+   * than the `isOffered` adapter in `onCreate`, which also requires `endedAt`
+   * and so excludes the ending push; no vote exists before `endedAt` lands.
    */
   private rematchOffered(): boolean {
     const game = this.game;
@@ -863,12 +867,12 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
    * has ended. Once every connected Guest has agreed, the Room is a Lobby
    * again (ticket #225).
    */
-  rematch(seat: SeatRecord): RejectionCode | void {
+  voteRematch(seat: SeatRecord): RejectionCode | void {
     return this.rematchState.vote(seat);
   }
 
   /** A Player takes their rematch vote back (ticket #223); repeating it is harmless. */
-  withdrawRematch(seat: SeatRecord): RejectionCode | void {
+  withdrawRematchVote(seat: SeatRecord): RejectionCode | void {
     return this.rematchState.withdraw(seat);
   }
 
@@ -893,6 +897,8 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
       this.driver.failed(error, "Room not saved", cause);
       return false;
     }
+    // Clear `game` before the Lobby broadcast and before `returnRoom` clears
+    // the votes: `withVotes` relies on `rematchOffered()` being false here.
     this.game = null;
     this.endedAt = null;
     this.seats = seats;
