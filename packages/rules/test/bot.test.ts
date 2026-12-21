@@ -326,8 +326,8 @@ describe("games driven only by the policy", () => {
     settings: record({ minuteLimit: constantFrom<15 | 30 | 50>(15, 30, 50) }),
   });
 
-  it("the engine accepts every intent and every game ends", () => {
-    assert(
+  it("the engine accepts every intent and every game ends", async () => {
+    await assert(
       property(gameArb, (game) => {
         // The driver puts a Deal to the current Player every Turn, so the Bot
         // answers Deals as well as its own Decisions.

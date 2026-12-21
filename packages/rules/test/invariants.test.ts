@@ -69,8 +69,8 @@ function fieldStateIsLegal(state: GameState, field: GameState["fields"][number],
 }
 
 describe("played games", () => {
-  it("a seeded game never refuses a legal option, never throws, and always ends", () => {
-    assert(
+  it("a seeded game never refuses a legal option, never throws, and always ends", async () => {
+    await assert(
       property(gameArb, (game) => {
         const run = playRandomGame(game);
 
@@ -103,8 +103,8 @@ describe("played games", () => {
     expect(second.state).toEqual(first.state);
   });
 
-  it("money never goes negative", () => {
-    assert(
+  it("money never goes negative", async () => {
+    await assert(
       property(gameArb, (game) => {
         for (const step of playRandomGame(game).steps) {
           for (const player of step.after.players) {
@@ -117,8 +117,8 @@ describe("played games", () => {
     );
   });
 
-  it("money is conserved apart from the Bank: the events account for every forint", () => {
-    assert(
+  it("money is conserved apart from the Bank: the events account for every forint", async () => {
+    await assert(
       property(gameArb, (game) => {
         for (const step of playRandomGame(game).steps) {
           const ledger = ledgerOf(step.before, step.events);
@@ -138,8 +138,8 @@ describe("played games", () => {
     );
   });
 
-  it("a Bankrupt Player is never the current Player, keeps 0 cash and owns nothing", () => {
-    assert(
+  it("a Bankrupt Player is never the current Player, keeps 0 cash and owns nothing", async () => {
+    await assert(
       property(gameArb, (game) => {
         const bankrupt = new Set<string>();
 
@@ -162,8 +162,8 @@ describe("played games", () => {
     );
   });
 
-  it("ADR-0004: every decision's deadline is its Playback's end plus 20 s and the slack; the final phase has none", () => {
-    assert(
+  it("ADR-0004: every decision's deadline is its Playback's end plus 20 s and the slack; the final phase has none", async () => {
+    await assert(
       property(gameArb, (game) => {
         for (const step of playRandomGame(game).steps) {
           const { after } = step;
@@ -181,8 +181,8 @@ describe("played games", () => {
     );
   });
 
-  it("every Field has at most one owner: the owner is a live Player, or the Bank", () => {
-    assert(
+  it("every Field has at most one owner: the owner is a live Player, or the Bank", async () => {
+    await assert(
       property(gameArb, (game) => {
         for (const step of playRandomGame(game).steps) {
           const state = step.after;
@@ -205,8 +205,8 @@ describe("played games", () => {
     );
   });
 
-  it("exactly one winner at game end, and the game ends only once", () => {
-    assert(
+  it("exactly one winner at game end, and the game ends only once", async () => {
+    await assert(
       property(gameArb, (game) => {
         const run = playRandomGame(game);
         const { phase } = run.state;
@@ -228,8 +228,8 @@ describe("played games", () => {
     );
   });
 
-  it("publicView never carries the PRNG state or a Guest token", () => {
-    assert(
+  it("publicView never carries the PRNG state or a Guest token", async () => {
+    await assert(
       property(gameArb, (game) => {
         for (const step of playRandomGame(game).steps) {
           const view = publicView(step.after);
@@ -253,8 +253,8 @@ describe("played games", () => {
     );
   });
 
-  it("spec #177: the Wealth series runs in Minute order and holds every Player in every sample", () => {
-    assert(
+  it("spec #177: the Wealth series runs in Minute order and holds every Player in every sample", async () => {
+    await assert(
       property(gameArb, (game) => {
         const run = playRandomGame(game);
         const ids = run.state.players.map((player) => player.id).toSorted();
@@ -271,8 +271,8 @@ describe("played games", () => {
     );
   });
 
-  it("spec #177: every passed Turn and the game's end leave one sample each, the last the standings' Wealth", () => {
-    assert(
+  it("spec #177: every passed Turn and the game's end leave one sample each, the last the standings' Wealth", async () => {
+    await assert(
       property(gameArb, (game) => {
         const run = playRandomGame(game);
         const passed = run.steps.flatMap((step) =>
