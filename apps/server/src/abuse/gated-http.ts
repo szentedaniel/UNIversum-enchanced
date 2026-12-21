@@ -131,7 +131,10 @@ async function gate(
   // are not part of Colyseus's router.
   if (routes && (await routes.handle(req, res))) return;
   const match = req.method === "POST" ? MATCHMAKE.exec(req.url ?? "") : null;
-  if (!match) return next();
+  if (!match) {
+    next();
+    return;
+  }
   const [, method = "", room = ""] = match;
   const id = guard.requestId();
   req.headers[REQUEST_ID_HEADER] = id;
@@ -144,7 +147,10 @@ async function gate(
     max: guard.limits.matchmakeBodyBytes,
     rate: kind === null ? undefined : (bucket) => guard.admitRequest(kind, bucket),
   });
-  if ("refusal" in read) return reply(res, read.status, read.refusal, req);
+  if ("refusal" in read) {
+    reply(res, read.status, read.refusal, req);
+    return;
+  }
   req.body = read.body;
   next();
 }

@@ -264,6 +264,7 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
     if (refusal) return refusal;
     votes = castVote(votes, seat.playerId);
     afterVoteChange("Rematch");
+    return undefined;
   }
 
   function withdraw(seat: RematchSeat): RejectionCode | void {
@@ -271,6 +272,7 @@ export function createRematch<S extends RematchSeat>(options: RematchOptions<S>)
     if (refusal) return refusal;
     votes = withdrawVote(votes, seat.playerId);
     afterVoteChange("WithdrawRematch");
+    return undefined;
   }
 
   /** A Guest left the Podium: a non-voter who is gone no longer blocks the others. */

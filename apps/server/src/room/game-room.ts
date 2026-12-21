@@ -180,6 +180,7 @@ function dispatchRoomIntent(
     case "WithdrawRematch":
       return ROOM_INTENTS.WithdrawRematch(room, seat, intent);
   }
+  return undefined;
 }
 
 /**
@@ -516,7 +517,10 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     }
     const token = guestTokenIn(options);
     const own = this.seatOfToken(token);
-    if (own) return this.takeBack(own, client);
+    if (own) {
+      this.takeBack(own, client);
+      return;
+    }
     // The creator brings the password in its create options. Anyone else who
     // reached a Seat without `onAuth` admitting a join to this Room must too.
     if (auth?.code !== this.roomId && !(await this.passwordMatches(passwordIn(options)))) {
@@ -850,6 +854,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     this.seats.push(seat);
     this.log.info({ playerId: seat.playerId }, "Bot seated");
     this.broadcastLobby();
+    return undefined;
   }
 
   /** Takes a Bot off its Seat (ticket #196); a Guest's Seat is refused. */
@@ -859,6 +864,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
     if (seat?.bot !== true) return "NOT_OFFERED";
     this.log.info({ playerId }, "Bot removed");
     this.freeSeat(playerId);
+    return undefined;
   }
 
   /**
@@ -940,6 +946,7 @@ export class GameRoom extends Room<{ metadata: LobbyListingMetadata }> {
       hold.cancel();
       this.#holds.set(playerId, { ...hold, until: null, cancel: () => {} });
     }
+    return undefined;
   }
 
   /**

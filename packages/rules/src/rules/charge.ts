@@ -195,7 +195,10 @@ function goBankrupt(tx: Tx, payer: PlayerId, pending: PendingCharge): void {
 function settleByAutoSell(tx: Tx, payer: PlayerId, pending: PendingCharge): void {
   const { cash } = playerById(tx, payer);
   const sale = saleValueOfAll(tx.state, fieldsOf(tx.state, payer));
-  if (cash + sale < pending.amount) return goBankrupt(tx, payer, pending);
+  if (cash + sale < pending.amount) {
+    goBankrupt(tx, payer, pending);
+    return;
+  }
   sellFields(tx, payer, autoSellPicks(tx.state, payer, pending.amount), true);
   payFromCash(tx, payer, pending);
 }
@@ -234,12 +237,17 @@ export function charge(
 ): void {
   const { cash } = playerById(tx, payer);
   if (how.sell === "auto" && cash <= pending.amount) {
-    return settleByAutoSell(tx, payer, pending);
+    settleByAutoSell(tx, payer, pending);
+    return;
   }
-  if (cash >= pending.amount) return payFromCash(tx, payer, pending);
+  if (cash >= pending.amount) {
+    payFromCash(tx, payer, pending);
+    return;
+  }
   const sale = saleValueOfAll(tx.state, fieldsOf(tx.state, payer));
   if (cash + sale >= pending.amount) {
-    return decide(tx, { kind: "selling", shortfall: pending.amount - cash, resume: pending });
+    decide(tx, { kind: "selling", shortfall: pending.amount - cash, resume: pending });
+    return;
   }
   goBankrupt(tx, payer, pending);
 }
