@@ -91,3 +91,7 @@ the entries; the weekly health report (`factory:report`, #92) reads them.
 ## 2026-12-21
 
 - Nothing new.
+
+## 2026-12-22
+
+- Two red `check` runs on Dependabot branches (CI runs 50740626830 and 50740652946) have different likely causes, and the lint fix 4efad02e already landed for one; no factory pull requests or owner comments in the window, so no change.
